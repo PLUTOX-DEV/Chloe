@@ -1,14 +1,13 @@
 {
-  "name": "chloe-runner",
-  "private": true,
-  "version": "0.1.0",
-  "workspaces": ["apps/*", "services/*", "packages/*"],
-  "scripts": {
-    "dev:game": "npm --workspace apps/mini-app run dev",
-    "dev:api": "npm --workspace services/api run dev",
-    "dev:bot": "npm --workspace apps/bot run dev",
-    "db:generate": "npm --workspace packages/database run generate",
-    "db:push": "npm --workspace packages/database run push",
-    "build": "npm run build --workspaces --if-present"
+  "name":"chloe-runner","private":true,"version":"0.2.0",
+  "workspaces":["apps/*","services/*","packages/*"],
+  "scripts":{
+    "dev:game":"npm --workspace apps/mini-app run dev",
+    "dev:admin":"npm --workspace apps/admin run dev",
+    "dev:api":"npm --workspace services/api run dev",
+    "dev:bot":"npm --workspace apps/bot run dev",
+    "db:generate":"npm --workspace packages/database run generate",
+    "db:push":"npm --workspace packages/database run push",
+    "build":"npm run build --workspaces --if-present"
   }
 }
