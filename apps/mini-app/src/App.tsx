@@ -1,44 +1,29 @@
 /// <reference types="vite/client" />
 import { useCallback, useEffect, useRef, useState } from "react";
 import Phaser from "phaser";
-
-declare global { interface Window { Telegram?: { WebApp?: { ready: () => void; expand: () => void; initData: string; initDataUnsafe?: { user?: { first_name?: string } } } } } }
-
-function Runner({ onScore, onOver }: { onScore: (n: number) => void; onOver: (n: number, duration: number) => void }) {
- const mount = useRef<HTMLDivElement>(null);
- useEffect(() => {
-  if (!mount.current) return;
-  class GameScene extends Phaser.Scene {
-   player!: Phaser.GameObjects.Rectangle; obstacles: Phaser.GameObjects.Rectangle[] = []; score = 0; speed = 270; spawn = 0; tick = 0; ended = false; startedAt = Date.now();
-   constructor(){ super("runner"); }
-   create(){
-    const w=this.scale.width,h=this.scale.height;
-    this.add.rectangle(w/2,h/2,w,h,0x171725); this.add.rectangle(w/2,h-24,w,4,0x9d8cff);
-    this.player=this.add.rectangle(76,h-49,34,38,0xffc4d8);
-    this.physics.add.existing(this.player);
-    const body=this.player.body as Phaser.Physics.Arcade.Body; body.setGravityY(1250); body.setCollideWorldBounds(true);
-    this.physics.world.setBounds(0,0,w,h-26);
-    const jump=()=>{ if(this.ended)return; const b=this.player.body as Phaser.Physics.Arcade.Body; if(b.blocked.down||b.touching.down)b.setVelocityY(-500); };
-    this.input.on("pointerdown",jump); this.input.keyboard?.on("keydown-SPACE",jump);
-   }
-   update(_t:number,dt:number){
-    if(this.ended)return; this.tick+=dt; this.spawn+=dt;
-    if(this.tick>=120){this.score+=1;this.tick=0;onScore(this.score);}
-    if(this.spawn>Math.max(620,1350-this.score*3)){const o=this.add.rectangle(this.scale.width+20,this.scale.height-45,25,36,0x91e2c4);this.obstacles.push(o);this.spawn=0;}
-    for(const o of [...this.obstacles]){o.x-=this.speed*dt/1000;if(o.x < -30){o.destroy();this.obstacles=this.obstacles.filter(x=>x!==o);continue;}if(Phaser.Geom.Intersects.RectangleToRectangle(this.player.getBounds(),o.getBounds())){this.ended=true;onOver(this.score, Math.max(1, Math.floor((Date.now()-this.startedAt)/1000)));}}
-    this.speed=Math.min(540,270+this.score*1.8);
-   }
+import "./style.css";
+declare global { interface Window { Telegram?: { WebApp?: { ready:()=>void; expand:()=>void; initData:string; initDataUnsafe?:{user?:{first_name?:string}} } } } }
+type Entry={rank:number;displayName:string;score:number}; type Quest={id:string;title:string;description:string;points:number;url?:string|null};
+const API=(import.meta.env.VITE_API_URL||"").replace(/\/$/,"");
+function Runner({onScore,onOver}:{onScore:(n:number)=>void;onOver:(n:number,duration:number)=>void}){
+ const mount=useRef<HTMLDivElement>(null);
+ useEffect(()=>{if(!mount.current)return;
+  class GameScene extends Phaser.Scene{
+   player!:Phaser.GameObjects.Rectangle;obstacles:Phaser.GameObjects.Rectangle[]=[];score=0;speed=270;spawn=0;tick=0;ended=false;startedAt=Date.now();
+   constructor(){super("runner");}
+   create(){const w=this.scale.width,h=this.scale.height;this.add.rectangle(w/2,h/2,w,h,0x171725);this.add.rectangle(w/2,h-24,w,4,0x9d8cff);this.player=this.add.rectangle(76,h-49,34,38,0xffc4d8);this.physics.add.existing(this.player);const body=this.player.body as Phaser.Physics.Arcade.Body;body.setGravityY(1250);body.setCollideWorldBounds(true);this.physics.world.setBounds(0,0,w,h-26);const jump=()=>{if(this.ended)return;const b=this.player.body as Phaser.Physics.Arcade.Body;if(b.blocked.down||b.touching.down)b.setVelocityY(-500);};this.input.on("pointerdown",jump);this.input.keyboard?.on("keydown-SPACE",jump);}
+   update(_t:number,dt:number){if(this.ended)return;this.tick+=dt;this.spawn+=dt;if(this.tick>=120){this.score+=1;this.tick=0;onScore(this.score);}if(this.spawn>Math.max(620,1350-this.score*3)){const o=this.add.rectangle(this.scale.width+20,this.scale.height-45,25,36,0x91e2c4);this.obstacles.push(o);this.spawn=0;}for(const o of [...this.obstacles]){o.x-=this.speed*dt/1000;if(o.x < -30){o.destroy();this.obstacles=this.obstacles.filter(x=>x!==o);continue;}if(Phaser.Geom.Intersects.RectangleToRectangle(this.player.getBounds(),o.getBounds())){this.ended=true;onOver(this.score,Math.max(1,Math.floor((Date.now()-this.startedAt)/1000)));}}this.speed=Math.min(540,270+this.score*1.8);}
   }
-  const game=new Phaser.Game({type:Phaser.AUTO,width:720,height:260,parent:mount.current,backgroundColor:"#171725",physics:{default:"arcade"},scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:GameScene});
-  return ()=>game.destroy(true);
- },[onScore,onOver]);
- return <div ref={mount} className="game-host"/>;
+  const game=new Phaser.Game({type:Phaser.AUTO,width:720,height:260,parent:mount.current,backgroundColor:"#171725",physics:{default:"arcade"},scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:GameScene});return()=>game.destroy(true);
+ },[onScore,onOver]);return <div ref={mount} className="game-host"/>;
 }
-
 export default function App(){
- const [score,setScore]=useState(0); const [best,setBest]=useState(()=>Number(localStorage.getItem("chloe-best")||0)); const [playing,setPlaying]=useState(false); const [over,setOver]=useState(false); const [name,setName]=useState("Runner");
- useEffect(()=>{const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();setName(tg?.initDataUnsafe?.user?.first_name||"Runner");},[]);
+ const [score,setScore]=useState(0),[best,setBest]=useState(0),[playing,setPlaying]=useState(false),[over,setOver]=useState(false),[name,setName]=useState("Runner"),[leaderboard,setLeaderboard]=useState<Entry[]>([]),[quests,setQuests]=useState<Quest[]>([]),[wallet,setWallet]=useState(""),[walletMessage,setWalletMessage]=useState(""),[syncMessage,setSyncMessage]=useState("");
+ const initData=window.Telegram?.WebApp?.initData||"";
+ const refresh=useCallback(async()=>{if(!API)return;try{const [l,q]=await Promise.all([fetch(API+"/leaderboard"),fetch(API+"/quests")]);if(l.ok){const d=await l.json();setLeaderboard(d.entries||[]);}if(q.ok){const d=await q.json();setQuests(d.quests||[]);}}catch{setSyncMessage("Live data is temporarily unavailable.");}},[]);
+ useEffect(()=>{const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();setName(tg?.initDataUnsafe?.user?.first_name||"Runner");if(!API||!tg?.initData)return;fetch(API+"/auth/telegram",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData})}).then(r=>r.ok?r.json():null).then(d=>{if(d?.player)setBest(d.player.bestScore||0);}).catch(()=>{});void refresh();},[refresh]);
  const onScore=useCallback((n:number)=>setScore(n),[]);
- const onOver=useCallback(async(n:number,duration:number)=>{setOver(true);setPlaying(false);setBest(old=>{const next=Math.max(old,n);localStorage.setItem("chloe-best",String(next));return next;});const initData=window.Telegram?.WebApp?.initData;const api=import.meta.env.VITE_API_URL;if(initData&&api){try{await fetch(api+"/scores",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData,score:n,duration})});}catch(error){console.error("Could not sync score",error);}}},[]);
- return <main className="shell"><header><b>🐾 CHLOE RUNNER</b><span>INDEPENDENT DEMO</span></header><section className="hero"><small>WELCOME, {name.toUpperCase()}</small><h1>Run, Chloe, run.</h1><p>Jump over obstacles, build your score and beat your personal best.</p></section><section className="stats"><div><small>SCORE</small><strong>{score}</strong></div><div><small>PERSONAL BEST</small><strong>{best}</strong></div></section><section className="game-card">{playing?<Runner onScore={onScore} onOver={onOver}/>:<div className="placeholder"><div>🐶</div><b>{over?"Run complete!":"Ready, set, run!"}</b><span>{over?"You scored "+score+" points.":"Tap start when you're ready."}</span></div>}{!playing&&<button onClick={()=>{setScore(0);setOver(false);setPlaying(true);}}>{over?"RUN AGAIN":"START RUN"}</button>}{playing&&<p className="hint">Tap the game to jump · Space on desktop</p>}</section><footer>Local demo build. Global accounts, verified scores and leaderboards activate when the API is configured.</footer></main>;
+ const onOver=useCallback(async(n:number,duration:number)=>{setOver(true);setPlaying(false);setBest(old=>Math.max(old,n));setSyncMessage("Saving your score…");if(initData&&API){try{const r=await fetch(API+"/scores",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData,score:n,duration})});const d=await r.json();if(!r.ok)throw new Error(d.error||"Score could not be saved");setBest(d.bestScore||n);setSyncMessage("Score saved to your Telegram profile.");await refresh();}catch(e){setSyncMessage(e instanceof Error?e.message:"Score sync failed.");}}else{setSyncMessage("Demo mode: connect the API and launch inside Telegram to save scores globally.");}},[initData,refresh]);
+ async function saveWallet(e:React.FormEvent){e.preventDefault();setWalletMessage("Saving…");try{const r=await fetch(API+"/profile/wallet",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData,address:wallet})});const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not save wallet");setWalletMessage("Wallet saved privately. Only authorized admins can view it.");}catch(e){setWalletMessage(e instanceof Error?e.message:"Could not save wallet.");}}
+ return <main className="shell"><header><b>🐾 CHLOE RUNNER</b><span>INDEPENDENT DEMO</span></header><section className="hero"><small>WELCOME, {name.toUpperCase()}</small><h1>Run, Chloe, run.</h1><p>Jump over obstacles, build your score and climb the leaderboard.</p></section><section className="stats"><div><small>CURRENT SCORE</small><strong>{score}</strong></div><div><small>PERSONAL BEST</small><strong>{best}</strong></div></section><section className="game-card">{playing?<Runner onScore={onScore} onOver={onOver}/>:<div className="placeholder"><div>🐶</div><b>{over?"Run complete!":"Ready, set, run!"}</b><span>{over?"You scored "+score+" points.":"Tap start when you're ready."}</span></div>}{!playing&&<button onClick={()=>{setScore(0);setOver(false);setSyncMessage("");setPlaying(true);}}>{over?"RUN AGAIN":"START RUN"}</button>}{playing&&<p className="hint">Tap the game to jump · Space on desktop</p>}{syncMessage&&<p className="hint">{syncMessage}</p>}</section><section className="community"><div className="section-head"><h2>🏆 Leaderboard</h2><button className="small-button" onClick={()=>void refresh()}>Refresh</button></div>{leaderboard.length?leaderboard.slice(0,10).map(x=><div className="leader-row" key={x.rank}><b>#{x.rank} {x.displayName}</b><span>{x.score} pts</span></div>):<p className="hint">No leaderboard scores yet.</p>}</section><section className="community"><h2>🎯 Quests</h2>{quests.length?quests.map(q=><div className="quest" key={q.id}><div><b>{q.title}</b><p>{q.description}</p></div><strong>+{q.points}</strong>{q.url&&<a href={q.url} target="_blank" rel="noreferrer">Open</a>}</div>):<p className="hint">New quests will appear here.</p>}</section><section className="community"><h2>🔒 Airdrop wallet</h2><p className="hint">Optional. Your Solana address is encrypted before storage and is not shown on the public leaderboard.</p><form className="wallet-form" onSubmit={saveWallet}><input value={wallet} onChange={e=>setWallet(e.target.value)} placeholder="Enter Solana public address"/><button disabled={!initData||!API}>Save wallet</button></form>{walletMessage&&<p className="hint">{walletMessage}</p>}</section><footer>Independent, unofficial Chloe-themed game proposal. No token rewards are promised.</footer></main>;
 }
