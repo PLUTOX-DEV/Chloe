@@ -1,4 +1,6 @@
-/// <reference types="vite/client" />\nimport { useEffect, useState } from "react";\nimport type { FormEvent } from "react";
+/// <reference types="vite/client" />
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import "./style.css";
 declare global { interface Window { Telegram?: { WebApp?: { ready:()=>void; expand:()=>void; initData:string; initDataUnsafe?:{user?:{first_name?:string}} } } } }
 const API=import.meta.env.VITE_API_URL||"http://localhost:4000";
