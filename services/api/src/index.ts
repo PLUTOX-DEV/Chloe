@@ -1,3 +1,4 @@
+import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -5,73 +6,129 @@ import { PrismaClient } from "@prisma/client";
 
 const app = express();
 const prisma = new PrismaClient();
-app.use(cors({ origin: true }));
+const allowedOrigins = (process.env.MINI_APP_ORIGIN || "").split(",").map(v => v.trim()).filter(Boolean);
+app.use(cors({ origin(origin, cb) { if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) return cb(null, true); return cb(new Error("Origin not allowed")); } }));
 app.use(express.json({ limit: "32kb" }));
 
-function verifyTelegramInitData(initData: string, token: string): Record<string, string> | null {
+function verifyInitData(initData: string) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) return null;
   const params = new URLSearchParams(initData);
   const hash = params.get("hash");
-  if (!hash) return null;
+  if (!hash || !/^[a-f0-9]{64}$/i.test(hash)) return null;
   params.delete("hash");
-  const check = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => k + "=" + v).join("\n");
+  const check = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k,v]) => `${k}=${v}`).join("\n");
   const secret = createHmac("sha256", "WebAppData").update(token).digest();
   const expected = createHmac("sha256", secret).update(check).digest("hex");
-  const actual = Buffer.from(hash, "hex");
-  const expectedBuffer = Buffer.from(expected, "hex");
-  if (actual.length !== expectedBuffer.length || !timingSafeEqual(actual, expectedBuffer)) return null;
-  const authDate = Number(params.get("auth_date") || 0);
-  if (!authDate || Date.now() / 1000 - authDate > 3600 || authDate > Date.now() / 1000 + 30) return null;
-  return Object.fromEntries(params.entries());
+  const actual = Buffer.from(hash, "hex"), expectedBytes = Buffer.from(expected, "hex");
+  if (actual.length !== expectedBytes.length || !timingSafeEqual(actual, expectedBytes)) return null;
+  const authDate = Number(params.get("auth_date") || 0), now = Date.now() / 1000;
+  if (!authDate || now - authDate > 3600 || authDate > now + 30) return null;
+  try {
+    const user = JSON.parse(params.get("user") || "null");
+    if (!user?.id || !user?.first_name) return null;
+    return { id: String(user.id), firstName: String(user.first_name), username: user.username ? String(user.username) : null };
+  } catch { return null; }
 }
-
-async function authenticatedPlayer(initData: unknown) {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  if (!token || typeof initData !== "string") return null;
-  const data = verifyTelegramInitData(initData, token);
-  if (!data) return null;
-  let user: { id?: number; first_name?: string; username?: string };
-  try { user = JSON.parse(data.user || "null"); } catch { return null; }
-  if (!user?.id || !user.first_name) return null;
+async function getPlayer(initData: unknown) {
+  if (typeof initData !== "string") return null;
+  const user = verifyInitData(initData);
+  if (!user) return null;
   return prisma.player.upsert({
     where: { telegramId: BigInt(user.id) },
-    update: { firstName: user.first_name, username: user.username },
-    create: { telegramId: BigInt(user.id), firstName: user.first_name, username: user.username }
+    update: { firstName: user.firstName, username: user.username },
+    create: { telegramId: BigInt(user.id), firstName: user.firstName, username: user.username }
   });
 }
+async function requireAdmin(req: express.Request, res: express.Response) {
+  const player = await getPlayer(req.header("x-telegram-init-data"));
+  if (!player) { res.status(401).json({ error: "Telegram authentication required." }); return null; }
+  const admins = (process.env.ADMIN_TELEGRAM_IDS || "").split(",").map(x => x.trim()).filter(Boolean);
+  if (!admins.includes(player.telegramId.toString())) { res.status(403).json({ error: "Admin access denied." }); return null; }
+  return player;
+}
 
-app.get("/health", (_req, res) => res.json({ ok: true, service: "chloe-api" }));
-
-app.post("/auth/telegram", async (req, res) => {
-  const player = await authenticatedPlayer(req.body?.initData);
+app.get("/health", (_req,res) => res.json({ ok: true, service: "chloe-api" }));
+app.post("/auth/telegram", async (req,res) => {
+  const player = await getPlayer(req.body?.initData);
   if (!player) return res.status(401).json({ error: "Invalid, expired, or missing Telegram init data." });
   return res.json({ player: { id: player.id, firstName: player.firstName, username: player.username, bestScore: player.bestScore, totalGames: player.totalGames } });
 });
-
-app.post("/scores", async (req, res) => {
-  const player = await authenticatedPlayer(req.body?.initData);
+app.post("/scores", async (req,res) => {
+  const player = await getPlayer(req.body?.initData);
   if (!player) return res.status(401).json({ error: "Telegram authentication failed." });
-  const score = Number(req.body?.score);
-  const duration = Number(req.body?.duration);
-  if (!Number.isSafeInteger(score) || score < 0 || score > 100000 || !Number.isSafeInteger(duration) || duration < 1 || duration > 3600) {
+  const score = Number(req.body?.score), duration = Number(req.body?.duration);
+  if (!Number.isSafeInteger(score) || score < 0 || score > 100000 || !Number.isSafeInteger(duration) || duration < 1 || duration > 3600 || score > duration * 10)
     return res.status(400).json({ error: "Invalid score or duration." });
-  }
-  // Basic plausibility guard only. Client-side gameplay is not cheat-proof.
-  if (score > duration * 10) return res.status(422).json({ error: "Score exceeds the current plausibility limit." });
   const [, updated] = await prisma.$transaction([
     prisma.gameSession.create({ data: { playerId: player.id, score, duration } }),
     prisma.player.update({ where: { id: player.id }, data: { bestScore: Math.max(player.bestScore, score), totalGames: { increment: 1 } } })
   ]);
   return res.status(201).json({ saved: true, bestScore: updated.bestScore, totalGames: updated.totalGames });
 });
-
-app.get("/leaderboard", async (_req, res) => {
-  const players = await prisma.player.findMany({
-    orderBy: [{ bestScore: "desc" }, { updatedAt: "asc" }],
-    take: 100,
-    select: { firstName: true, username: true, bestScore: true }
-  });
-  return res.json({ entries: players.map((p, i) => ({ rank: i + 1, displayName: p.username ? "@" + p.username : p.firstName, score: p.bestScore })) });
+app.get("/leaderboard", async (_req,res) => {
+  const rows = await prisma.player.findMany({ where: { bestScore: { gt: 0 } }, orderBy: [{ bestScore: "desc" }, { updatedAt: "asc" }], take: 100, select: { firstName: true, username: true, bestScore: true } });
+  return res.json({ entries: rows.map((p,i) => ({ rank: i+1, displayName: p.username ? "@" + p.username : p.firstName, score: p.bestScore })) });
+});
+app.get("/quests", async (_req,res) => res.json({ quests: await prisma.quest.findMany({ where: { active: true }, orderBy: { createdAt: "desc" } }) }));
+app.put("/profile/wallet", async (req,res) => {
+  const player = await getPlayer(req.body?.initData);
+  if (!player) return res.status(401).json({ error: "Telegram authentication failed." });
+  const address = String(req.body?.address || "").trim();
+  if (address && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) return res.status(400).json({ error: "Enter a valid Solana public address." });
+  await prisma.player.update({ where: { id: player.id }, data: { walletAddress: address || null } });
+  return res.json({ saved: true });
 });
 
-const port = Number(process.env.API_PORT || 4000);
-app.listen(port, () => console.log("Chloe API listening on " + port));
+app.get("/admin/overview", async (req,res) => {
+  if (!await requireAdmin(req,res)) return;
+  const [players, games, points, topPlayers, recentPlayers, activeQuests] = await Promise.all([
+    prisma.player.count(), prisma.gameSession.count(), prisma.gameSession.aggregate({ _sum: { score: true } }),
+    prisma.player.findMany({ orderBy: { bestScore: "desc" }, take: 10, select: { id:true, firstName:true, username:true, bestScore:true, totalGames:true, walletAddress:true } }),
+    prisma.player.findMany({ orderBy: { createdAt: "desc" }, take: 10, select: { id:true, firstName:true, username:true, bestScore:true, totalGames:true, createdAt:true } }),
+    prisma.quest.count({ where: { active:true } })
+  ]);
+  return res.json({ players, games, scoreSum: points._sum.score || 0, activeQuests, topPlayers, recentPlayers });
+});
+app.get("/admin/players", async (req,res) => {
+  if (!await requireAdmin(req,res)) return;
+  const q = String(req.query.q || "").slice(0,80);
+  const players = await prisma.player.findMany({ where: q ? { OR: [{ firstName:{contains:q,mode:"insensitive"} },{ username:{contains:q,mode:"insensitive"} }] } : {}, orderBy:{createdAt:"desc"}, take:100, select:{id:true,telegramId:true,firstName:true,username:true,bestScore:true,totalGames:true,walletAddress:true,createdAt:true} });
+  return res.json({ players: players.map(p=>({...p,telegramId:p.telegramId.toString()})) });
+});
+app.delete("/admin/players/:id", async (req,res) => {
+  if (!await requireAdmin(req,res)) return;
+  await prisma.player.delete({ where: { id: req.params.id } });
+  return res.json({ deleted:true });
+});
+app.get("/admin/quests", async (req,res) => {
+  if (!await requireAdmin(req,res)) return;
+  return res.json({ quests: await prisma.quest.findMany({orderBy:{createdAt:"desc"}}) });
+});
+app.post("/admin/quests", async (req,res) => {
+  if (!await requireAdmin(req,res)) return;
+  const title=String(req.body?.title||"").trim(), description=String(req.body?.description||"").trim(), points=Number(req.body?.points||0), url=String(req.body?.url||"").trim();
+  if (!title || !description || !Number.isInteger(points) || points<0 || points>100000) return res.status(400).json({error:"Provide a title, description and valid points."});
+  const quest=await prisma.quest.create({data:{title,description,points,url:url||null}});
+  return res.status(201).json({quest});
+});
+app.delete("/admin/quests/:id", async (req,res) => {
+  if (!await requireAdmin(req,res)) return;
+  await prisma.quest.delete({where:{id:req.params.id}});
+  return res.json({deleted:true});
+});
+app.post("/admin/announcements", async (req,res) => {
+  if (!await requireAdmin(req,res)) return;
+  const title=String(req.body?.title||"").trim(), message=String(req.body?.message||"").trim();
+  if (!title || !message) return res.status(400).json({error:"Title and message are required."});
+  const announcement=await prisma.announcement.create({data:{title,message,published:false}});
+  return res.status(201).json({announcement});
+});
+app.get("/admin/announcements", async (req,res) => {
+  if (!await requireAdmin(req,res)) return;
+  return res.json({announcements:await prisma.announcement.findMany({orderBy:{createdAt:"desc"},take:50})});
+});
+
+const port=Number(process.env.API_PORT||4000);
+app.listen(port,()=>console.log(`Chloe API listening on ${port}`));
+process.on("SIGTERM",async()=>{await prisma.$disconnect();process.exit(0);});
