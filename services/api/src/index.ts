@@ -127,7 +127,21 @@ app.post("/admin/announcements", async (req,res) => {
   const announcement=await prisma.announcement.create({data:{title,message,published:false}});
   return res.status(201).json({announcement});
 });
-app.get("/admin/announcements", async (req,res) => {
+
+app.post("/admin/announcements/:id/publish", async (req,res) => {
+  if (!await requireAdmin(req,res)) return;
+  const chatId=process.env.ANNOUNCEMENT_CHAT_ID, token=process.env.TELEGRAM_BOT_TOKEN;
+  if (!chatId || !token) return res.status(503).json({error:"Set ANNOUNCEMENT_CHAT_ID and TELEGRAM_BOT_TOKEN on the API service."});
+  const item=await prisma.announcement.findUnique({where:{id:req.params.id}});
+  if(!item) return res.status(404).json({error:"Announcement not found."});
+  if(item.published) return res.status(409).json({error:"Announcement already published."});
+  const sent=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chatId,text:"📢 "+item.title+"\n\n"+item.message})});
+  const result=await sent.json() as {ok?:boolean;description?:string};
+  if(!sent.ok || !result.ok) return res.status(502).json({error:result.description||"Telegram delivery failed."});
+  await prisma.announcement.update({where:{id:item.id},data:{published:true}});
+  return res.json({published:true});
+});
+\napp.get("/admin/announcements", async (req,res) => {
   if (!await requireAdmin(req,res)) return;
   return res.json({announcements:await prisma.announcement.findMany({orderBy:{createdAt:"desc"},take:50})});
 });
