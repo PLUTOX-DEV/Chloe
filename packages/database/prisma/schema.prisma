@@ -1,28 +1,46 @@
 generator client {
- provider = "prisma-client-js"
+  provider = "prisma-client-js"
 }
 datasource db {
- provider = "postgresql"
- url = env("DATABASE_URL")
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 model Player {
- id String @id @default(cuid())
- telegramId BigInt @unique
- firstName String
- username String?
- bestScore Int @default(0)
- totalGames Int @default(0)
- createdAt DateTime @default(now())
- updatedAt DateTime @updatedAt
- sessions GameSession[]
+  id            String        @id @default(cuid())
+  telegramId    BigInt        @unique
+  firstName     String
+  username      String?
+  walletAddress String?
+  bestScore     Int           @default(0)
+  totalGames    Int           @default(0)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  sessions      GameSession[]
 }
 model GameSession {
- id String @id @default(cuid())
- playerId String
- score Int
- duration Int
- createdAt DateTime @default(now())
- player Player @relation(fields:[playerId],references:[id],onDelete:Cascade)
- @@index([createdAt,score])
- @@index([playerId,createdAt])
+  id        String   @id @default(cuid())
+  playerId  String
+  score     Int
+  duration  Int
+  createdAt DateTime @default(now())
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  @@index([createdAt, score])
+  @@index([playerId, createdAt])
+}
+model Quest {
+  id          String   @id @default(cuid())
+  title       String
+  description String
+  points      Int      @default(0)
+  url         String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+model Announcement {
+  id        String   @id @default(cuid())
+  title     String
+  message   String
+  published Boolean  @default(false)
+  createdAt DateTime @default(now())
 }
