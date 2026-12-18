@@ -9,7 +9,7 @@ type Quest={id:string;title:string;description:string;points:number;url?:string|
 export default function App(){
  const [initData,setInitData]=useState("");const [error,setError]=useState("");const [overview,setOverview]=useState<any>(null);const [players,setPlayers]=useState<Player[]>([]);const [quests,setQuests]=useState<Quest[]>([]);const [q,setQ]=useState("");const [title,setTitle]=useState("");const [description,setDescription]=useState("");const [points,setPoints]=useState("10");const [announcement,setAnnouncement]=useState("");const [announcementTitle,setAnnouncementTitle]=useState("");const [tab,setTab]=useState("overview");
  const headers={"Content-Type":"application/json","x-telegram-init-data":initData};
- async function request(path:string,options:RequestInit={}){const res=await fetch(API+path,{...options,headers:{...headers,...options.headers}});const data=await res.json();if(!res.ok)throw new Error(data.error||"Request failed");return data;}
+ async function request(path:string,options:RequestInit={}){const res=await fetch(API+path,{...options,headers:{...headers,...(options.headers as Record<string,string>|undefined)}});const data=await res.json();if(!res.ok)throw new Error(data.error||"Request failed");return data;}
  async function load(){try{const [o,p,qs]=await Promise.all([request("/admin/overview"),request("/admin/players"),request("/admin/quests")]);setOverview(o);setPlayers(p.players);setQuests(qs.quests);setError("");}catch(e){setError(e instanceof Error?e.message:"Could not load dashboard");}}
  useEffect(()=>{const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();setInitData(tg?.initData||"");},[]);
  useEffect(()=>{if(initData)void load();},[initData]);
