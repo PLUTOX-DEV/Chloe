@@ -1,14 +1,18 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
 import { createHmac, timingSafeEqual, createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 
 const app = express();
 const prisma = new PrismaClient();
 const allowedOrigins = (process.env.MINI_APP_ORIGIN || "").split(",").map(v => v.trim()).filter(Boolean);
-app.use(cors({ origin(origin, cb) { if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) return cb(null, true); return cb(new Error("Origin not allowed")); } }));
+app.use(helmet());
+app.use(cors({ origin(origin, cb) { if (!origin || allowedOrigins.includes(origin)) return cb(null, true); return cb(new Error("Origin not allowed")); } }));
 app.use(express.json({ limit: "32kb" }));
+app.use(rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: "draft-7", legacyHeaders: false }));
 
 function verifyInitData(initData: string) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
@@ -57,7 +61,7 @@ app.post("/auth/telegram", async (req,res) => {
   if (!player) return res.status(401).json({ error: "Invalid, expired, or missing Telegram init data." });
   return res.json({ player: { id: player.id, firstName: player.firstName, username: player.username, bestScore: player.bestScore, totalGames: player.totalGames } });
 });
-app.post("/scores", async (req,res) => {
+app.post("/scores", rateLimit({ windowMs: 60 * 1000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false }), async (req,res) => {
   const player = await getPlayer(req.body?.initData);
   if (!player) return res.status(401).json({ error: "Telegram authentication failed." });
   const score = Number(req.body?.score), duration = Number(req.body?.duration);
