@@ -79,7 +79,8 @@ app.put("/profile/wallet", async (req,res) => {
   if (!player) return res.status(401).json({ error: "Telegram authentication failed." });
   const address = String(req.body?.address || "").trim();
   if (address && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) return res.status(400).json({ error: "Enter a valid Solana public address." });
-  let encrypted:string|null=null; if(address){ try { encrypted=encryptWallet(address); } catch { return res.status(503).json({error:"Wallet encryption is not configured. Contact the administrator."}); } }\n  await prisma.player.update({ where: { id: player.id }, data: { walletAddress: encrypted } });
+  let encrypted:string|null=null; if(address){ try { encrypted=encryptWallet(address); } catch { return res.status(503).json({error:"Wallet encryption is not configured. Contact the administrator."}); } }
+  await prisma.player.update({ where: { id: player.id }, data: { walletAddress: encrypted } });
   return res.json({ saved: true });
 });
 
