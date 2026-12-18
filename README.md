@@ -21,7 +21,7 @@ Node.js 20+, npm workspaces, React, Phaser 3, Express, Telegraf, PostgreSQL, Pri
 3. Copy `services/api/.env.example` to `services/api/.env`; configure the database, bot token, admin Telegram IDs, Mini App origin and wallet encryption key.
 4. Copy `apps/bot/.env.example` to `apps/bot/.env`; configure the same bot token, public Mini App URL, API URL and optional leaderboard chat ID.
 5. Set `VITE_API_URL=http://localhost:4000` in the root `.env` file for the Vite apps.
-6. Run `npm run db:generate` and `npm run db:push`.
+6. Run `npm run db:generate`, then `npm run db:push` for local development. For a fresh production database, run `npm run db:migrate` to apply the checked-in SQL migration.
 7. In separate terminals run `npm run dev:api`, `npm run dev:game`, `npm run dev:admin` and `npm run dev:bot`.
 
 The API and bot load their own workspace-level `.env` files. The Vite apps load the root `.env`. For Telegram testing, expose the Mini App and API over HTTPS and configure the bot's Mini App URL with BotFather.
