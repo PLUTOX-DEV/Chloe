@@ -1,7 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual, createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 
 const app = express();
@@ -30,7 +30,7 @@ function verifyInitData(initData: string) {
     return { id: String(user.id), firstName: String(user.first_name), username: user.username ? String(user.username) : null };
   } catch { return null; }
 }
-async function getPlayer(initData: unknown) {
+function walletKey() { const key=process.env.WALLET_ENCRYPTION_KEY || ""; if (!/^[a-f0-9]{64}$/i.test(key)) throw new Error("WALLET_ENCRYPTION_KEY must be a 32-byte hex key"); return Buffer.from(key,"hex"); }\nfunction encryptWallet(value:string) { const iv=randomBytes(12); const cipher=createCipheriv("aes-256-gcm",walletKey(),iv); const encrypted=Buffer.concat([cipher.update(value,"utf8"),cipher.final()]); return [iv.toString("hex"),cipher.getAuthTag().toString("hex"),encrypted.toString("hex")].join(":"); }\nfunction decryptWallet(value:string|null) { if(!value)return null; try { const [iv,tag,data]=value.split(":"); const decipher=createDecipheriv("aes-256-gcm",walletKey(),Buffer.from(iv,"hex")); decipher.setAuthTag(Buffer.from(tag,"hex")); return Buffer.concat([decipher.update(Buffer.from(data,"hex")),decipher.final()]).toString("utf8"); } catch { return null; } }\nasync function getPlayer(initData: unknown) {
   if (typeof initData !== "string") return null;
   const user = verifyInitData(initData);
   if (!user) return null;
@@ -76,7 +76,7 @@ app.put("/profile/wallet", async (req,res) => {
   if (!player) return res.status(401).json({ error: "Telegram authentication failed." });
   const address = String(req.body?.address || "").trim();
   if (address && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) return res.status(400).json({ error: "Enter a valid Solana public address." });
-  await prisma.player.update({ where: { id: player.id }, data: { walletAddress: address || null } });
+  let encrypted:string|null=null; if(address){ try { encrypted=encryptWallet(address); } catch { return res.status(503).json({error:"Wallet encryption is not configured. Contact the administrator."}); } }\n  await prisma.player.update({ where: { id: player.id }, data: { walletAddress: encrypted } });
   return res.json({ saved: true });
 });
 
@@ -88,13 +88,13 @@ app.get("/admin/overview", async (req,res) => {
     prisma.player.findMany({ orderBy: { createdAt: "desc" }, take: 10, select: { id:true, firstName:true, username:true, bestScore:true, totalGames:true, createdAt:true } }),
     prisma.quest.count({ where: { active:true } })
   ]);
-  return res.json({ players, games, scoreSum: points._sum.score || 0, activeQuests, topPlayers, recentPlayers });
+  return res.json({ players, games, scoreSum: points._sum.score || 0, activeQuests, topPlayers: topPlayers.map(p=>({...p,walletAddress:undefined})), recentPlayers });
 });
 app.get("/admin/players", async (req,res) => {
   if (!await requireAdmin(req,res)) return;
   const q = String(req.query.q || "").slice(0,80);
   const players = await prisma.player.findMany({ where: q ? { OR: [{ firstName:{contains:q,mode:"insensitive"} },{ username:{contains:q,mode:"insensitive"} }] } : {}, orderBy:{createdAt:"desc"}, take:100, select:{id:true,telegramId:true,firstName:true,username:true,bestScore:true,totalGames:true,walletAddress:true,createdAt:true} });
-  return res.json({ players: players.map(p=>({...p,telegramId:p.telegramId.toString()})) });
+  return res.json({ players: players.map(p=>({...p,telegramId:p.telegramId.toString(),walletAddress:decryptWallet(p.walletAddress)})) });
 });
 app.delete("/admin/players/:id", async (req,res) => {
   if (!await requireAdmin(req,res)) return;
