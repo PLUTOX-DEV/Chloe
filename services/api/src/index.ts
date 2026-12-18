@@ -141,7 +141,8 @@ app.post("/admin/announcements/:id/publish", async (req,res) => {
   await prisma.announcement.update({where:{id:item.id},data:{published:true}});
   return res.json({published:true});
 });
-\napp.get("/admin/announcements", async (req,res) => {
+
+app.get("/admin/announcements", async (req,res) => {
   if (!await requireAdmin(req,res)) return;
   return res.json({announcements:await prisma.announcement.findMany({orderBy:{createdAt:"desc"},take:50})});
 });
