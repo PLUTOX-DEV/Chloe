@@ -152,6 +152,6 @@ app.get("/admin/announcements", async (req,res) => {
   return res.json({announcements:await prisma.announcement.findMany({orderBy:{createdAt:"desc"},take:50})});
 });
 
-const port=Number(process.env.API_PORT||4000);
+const port=Number(process.env.PORT||process.env.API_PORT||4000);
 app.listen(port,()=>console.log(`Chloe API listening on ${port}`));
 process.on("SIGTERM",async()=>{await prisma.$disconnect();process.exit(0);});
