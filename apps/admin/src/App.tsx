@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import "./style.css";
 declare global { interface Window { Telegram?: { WebApp?: { ready:()=>void; expand:()=>void; initData:string; initDataUnsafe?:{user?:{first_name?:string}} } } } }
-const API=import.meta.env.VITE_API_URL||"http://localhost:4000";
+const API=(import.meta.env.VITE_API_URL||"").replace(/\/$/,"");
 type Player={id:string;telegramId:string;firstName:string;username?:string;bestScore:number;totalGames:number;walletAddress?:string|null;createdAt:string};
 type Quest={id:string;title:string;description:string;points:number;url?:string|null}; type Announcement={id:string;title:string;message:string;published:boolean;createdAt:string};
 export default function App(){
